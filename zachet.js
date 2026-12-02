@@ -18,8 +18,28 @@ let errorEntries = [];
 let errorIndex = 0;
 let attemptFinished = false;
 
+function renderStudyText(element, text) {
+    element.textContent = text;
+    if (typeof window.renderMathInElement !== "function") return;
+    element.classList.add("math-text");
+    window.renderMathInElement(element, {
+        delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "\\[", right: "\\]", display: true },
+            { left: "\\(", right: "\\)", display: false },
+            { left: "$", right: "$", display: false },
+        ],
+        trust: false,
+        throwOnError: true,
+        errorCallback: () => {},
+        maxExpand: 256,
+        maxSize: 20,
+    });
+}
+
 function startTest() {
     attemptFinished = false;
+    nextButton.disabled = false;
     selectedAnswers = Array(questions.length).fill(null);
     questionIndex = 0;
     document.querySelector("#test-empty").hidden = true;
@@ -103,7 +123,7 @@ function showQuestion() {
     const question = questions[questionIndex];
     document.querySelector("#question-progress").textContent =
         `Вопрос ${questionIndex + 1} из ${questions.length}`;
-    document.querySelector("#question-text").textContent = question.question;
+    renderStudyText(document.querySelector("#question-text"), question.question);
     document.querySelector("#question-bar").style.setProperty(
         "--progress", `${100 * (questionIndex + 1) / questions.length}%`,
     );
@@ -124,7 +144,9 @@ function showQuestion() {
                 answerLabel.classList.toggle("chosen", answerLabel === label);
             });
         });
-        label.append(input, answer);
+        const answerText = document.createElement("span");
+        renderStudyText(answerText, answer);
+        label.append(input, answerText);
         item.append(label);
         questionAnswers.append(item);
     });
@@ -191,8 +213,7 @@ function readAttempts() {
 }
 
 function saveAttempt(correct) {
-    const firstQuestion = Array.from(questions[0].question);
-    const title = firstQuestion.length > 100 ? firstQuestion.slice(0, 99).join("") + "…" : firstQuestion.join("");
+    const title = questions[0].question;
     const attempt = { title, completedAt: Date.now(), correct, total: questions.length };
     try {
         const id = window.crypto.getRandomValues(new Uint32Array(2)).join("-");
@@ -216,7 +237,7 @@ function renderAttempts(list, attempts) {
         const title = document.createElement("strong");
         const date = document.createElement("small");
         const score = document.createElement("span");
-        title.textContent = attempt.title;
+        renderStudyText(title, attempt.title);
         date.textContent = attemptDate.format(attempt.completedAt);
         score.textContent = `${attempt.correct} из ${attempt.total} · ${formatPercent(attempt.correct, attempt.total)} %`;
         score.className = "attempt-result";
@@ -258,7 +279,7 @@ function showReview() {
             entry.append(status);
         }
         const heading = document.createElement("h3");
-        heading.textContent = question.question;
+        renderStudyText(heading, question.question);
         entry.append(heading);
         const answer = selected === null ? "Пропуск" : question.answers[selected];
         for (const line of [
@@ -267,7 +288,7 @@ function showReview() {
             question.explanation,
         ]) {
             const paragraph = document.createElement("p");
-            paragraph.textContent = line;
+            renderStudyText(paragraph, line);
             entry.append(paragraph);
         }
         reviewQuestions.append(entry);

@@ -49,7 +49,7 @@ class GigaChat:
         if ca_bundle := os.environ.get("GIGACHAT_CA_BUNDLE"):
             context.load_verify_locations(cafile=ca_bundle)
 
-        with httpx.Client(verify=context, timeout=httpx.Timeout(60, connect=10)) as client:
+        with httpx.Client(verify=context, timeout=httpx.Timeout(120, connect=10)) as client:
             token = self._access_token(client, credentials, scope)
             response = client.post(
                 CHAT_URL,
@@ -61,7 +61,7 @@ class GigaChat:
                         {"role": "user", "content": text},
                     ],
                     "response_format": {"type": "json_schema", "schema": schema, "strict": True},
-                    "max_tokens": 3072,
+                    "max_tokens": 8192,
                 },
             )
             if response.status_code == 401:

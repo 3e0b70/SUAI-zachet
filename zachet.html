@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Тренажёр подготовки к зачётам с тестами по конспектам.">
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <meta name="theme-color" content="#f5f7fb">
 <title>Зачёт — тренажёр подготовки</title>
 <style>
@@ -105,6 +106,9 @@
   .pager-arrow.previous { color: #718096; background: #f5f7fb; border-color: var(--line); }
   .review-line { display: grid; gap: 0.38rem; margin-block: 1rem; }
   .review-line p { color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
+  .math-text { min-width: 0; max-width: 100%; overflow-x: auto; white-space: pre-line; }
+  .math-text .katex-display { margin: 0.5em 0; padding-block: 0.15rem; overflow-x: auto; overflow-y: hidden; }
+  .answer input { flex: 0 0 auto; }
   .status { width: fit-content; border-radius: 4px; background: #fff1e7; color: #923b16; font-size: 0.78rem; font-weight: 750; padding: 0.25rem 0.48rem; }
   .attempts { list-style: none; display: grid; gap: 0.6rem; padding: 0; margin: 0; }
   .attempt { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; padding: 0.84rem 0; border-bottom: 1px solid var(--line); }
@@ -231,6 +235,8 @@
 <footer class="footer">
   <div class="wrap footer-inner"><span>Зачёт · Учебная самопроверка</span></div>
 </footer>
+<script src="/assets/katex/katex.min.js" defer></script>
+<script src="/assets/katex/contrib/auto-render.min.js" defer></script>
 <script src="/zachet.js" defer></script>
 </body>
 </html>

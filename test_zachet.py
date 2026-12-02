@@ -9,7 +9,7 @@ from uuid import UUID
 
 import httpx
 from gigachat_api import CHAT_URL, OAUTH_URL, GigaChat
-from zachet_back import app
+from zachet_back import MAX_QUESTIONS, app
 
 
 NOTE = "Вода замерзает при 0 °C при нормальном атмосферном давлении."
@@ -116,6 +116,21 @@ class GenerateQuizTests(unittest.TestCase):
     def test_model_can_signal_insufficient_material(self):
         self.content = '{"questions":[]}'
         self.assertEqual(self.generate().status_code, 422)
+
+    def test_long_quiz_supports_multiple_topics_and_has_a_limit(self):
+        detailed_questions = [
+            {**QUESTION, "question": f"Вопрос {index + 1}"}
+            for index in range(MAX_QUESTIONS)
+        ]
+        self.content = json.dumps({"questions": detailed_questions})
+        response = self.generate()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json["questions"]), MAX_QUESTIONS)
+        request = json.loads(self.requests[-1].content)
+        self.assertEqual(request["response_format"]["schema"]["properties"]["questions"]["maxItems"], MAX_QUESTIONS)
+        detailed_questions.append(QUESTION)
+        self.content = json.dumps({"questions": detailed_questions})
+        self.assertEqual(self.generate().status_code, 502)
 
     def test_invalid_quiz_is_rejected(self):
         for question in [
