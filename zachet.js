@@ -59,7 +59,7 @@ materialForm.addEventListener("submit", async (event) => {
     if (generateButton.disabled) return;
 
     generateButton.disabled = true;
-    materialStatus.textContent = "Загружаем вопросы…";
+    materialStatus.textContent = "Составляем вопросы по конспекту…";
     try {
         const response = await fetch("/api/tests/generate", {
             method: "POST",
@@ -73,10 +73,9 @@ materialForm.addEventListener("submit", async (event) => {
         }
         questions = result.questions;
         startTest();
-        materialStatus.textContent = "Демонстрационный тест готов.";
-        window.location.hash = "test";
+        materialStatus.textContent = "Тест готов.";
     } catch {
-        materialStatus.textContent = "Не удалось получить вопросы. Проверьте, запущен ли Flask.";
+        materialStatus.textContent = "Не удалось получить вопросы. Проверьте связь с сайтом и попробуйте ещё раз.";
     } finally {
         generateButton.disabled = false;
     }
