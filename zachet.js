@@ -18,6 +18,7 @@ let errorEntries = [];
 let errorIndex = 0;
 let attemptFinished = false;
 let quizTitle = "Тест по конспекту";
+let reviewedAttempt = null;
 
 function normalizeAnswerChoices(answers) {
     // Удаляем одинаковую разметку цитаты только перед словами во всех вариантах.
@@ -27,7 +28,8 @@ function normalizeAnswerChoices(answers) {
 }
 
 function renderStudyText(element, text) {
-    element.textContent = text;
+    // Убираем парные обратные кавычки Markdown, сохраняя текст и разделители LaTeX.
+    element.textContent = text.replace(/(?<![\\`])`([^`\r\n]+)`(?!`)/gu, "$1");
     if (typeof window.renderMathInElement !== "function") return;
     element.classList.add("math-text");
     window.renderMathInElement(element, {
@@ -47,6 +49,7 @@ function renderStudyText(element, text) {
 
 function startTest() {
     attemptFinished = false;
+    reviewedAttempt = null;
     nextButton.disabled = false;
     renderStudyText(document.querySelector("#test-title"), quizTitle);
     selectedAnswers = Array(questions.length).fill(null);
@@ -190,8 +193,17 @@ nextButton.addEventListener("click", () => {
     previousButton.disabled = true;
     nextButton.disabled = true;
     questionAnswers.querySelectorAll("input").forEach(input => { input.disabled = true; });
-    const correctCount = showReview();
-    saveAttempt(correctCount);
+    const attempt = {
+        title: quizTitle,
+        titleKind: "topic",
+        completedAt: Date.now(),
+        correct: questions.filter((question, index) => selectedAnswers[index] === question.correct_answer).length,
+        total: questions.length,
+        questions,
+        selectedAnswers: [...selectedAnswers],
+    };
+    showReview(attempt);
+    saveAttempt(attempt);
     window.location.hash = "review";
 });
 
@@ -225,8 +237,7 @@ function readAttempts() {
     }
 }
 
-function saveAttempt(correct) {
-    const attempt = { title: quizTitle, titleKind: "topic", completedAt: Date.now(), correct, total: questions.length };
+function saveAttempt(attempt) {
     try {
         const id = window.crypto.getRandomValues(new Uint32Array(2)).join("-");
         window.localStorage.setItem(attemptPrefix + id, JSON.stringify(attempt));
@@ -239,7 +250,22 @@ function saveAttempt(correct) {
     renderHistory();
 }
 
-function renderAttempts(list, attempts) {
+function hasReview(attempt) {
+    const { questions, selectedAnswers, total } = attempt;
+    if (!Array.isArray(questions) || questions.length !== total ||
+        !Array.isArray(selectedAnswers) || selectedAnswers.length !== total) return false;
+
+    return questions.every((question, index) => {
+        const selected = selectedAnswers[index];
+        return typeof question?.question === "string" && typeof question.explanation === "string" &&
+            Array.isArray(question.answers) && question.answers.length === 4 &&
+            question.answers.every(answer => typeof answer === "string") &&
+            Number.isInteger(question.correct_answer) && question.correct_answer >= 0 && question.correct_answer < 4 &&
+            (selected === null || (Number.isInteger(selected) && selected >= 0 && selected < 4));
+    });
+}
+
+function renderAttempts(list, attempts, includeReview = false) {
     list.replaceChildren();
     list.hidden = attempts.length === 0;
     for (const attempt of attempts) {
@@ -255,6 +281,24 @@ function renderAttempts(list, attempts) {
         score.className = "attempt-result";
         description.append(title, date);
         item.append(description, score);
+        if (includeReview) {
+            const reviewButton = document.createElement("button");
+            reviewButton.type = "button";
+            reviewButton.className = "mock-button attempt-review";
+            reviewButton.textContent = "Разобрать ошибки";
+            reviewButton.disabled = !hasReview(attempt);
+            if (reviewButton.disabled) {
+                const note = document.createElement("small");
+                note.textContent = "В этой записи сохранился только результат.";
+                description.append(note);
+            } else {
+                reviewButton.addEventListener("click", () => {
+                    showReview(attempt);
+                    window.location.hash = "review";
+                });
+            }
+            item.append(reviewButton);
+        }
         list.append(item);
     }
 }
@@ -266,12 +310,14 @@ function renderHistory() {
     historyEmpty.textContent = attempts === null ? "Хранилище браузера недоступно." : "Завершённых попыток пока нет.";
     recentEmpty.textContent = attempts === null ? "Хранилище браузера недоступно." : "Завершённые тесты появятся здесь.";
     historyEmpty.hidden = recentEmpty.hidden = Boolean(attempts?.length);
-    renderAttempts(document.querySelector("#attempt-history"), attempts ?? []);
+    renderAttempts(document.querySelector("#attempt-history"), attempts ?? [], true);
     renderAttempts(document.querySelector("#recent-attempts"), attempts?.slice(0, 3) ?? []);
 }
 
-function showReview() {
-    let correctCount = 0;
+function showReview(attempt) {
+    reviewedAttempt = attempt;
+    const { questions, selectedAnswers, correct, total } = attempt;
+    document.querySelector("#history-save-status").hidden = true;
     errorEntries = [];
     errorIndex = 0;
     const reviewQuestions = document.querySelector("#review-questions");
@@ -279,8 +325,6 @@ function showReview() {
 
     questions.forEach((question, index) => {
         const selected = selectedAnswers[index];
-        if (selected === question.correct_answer) correctCount += 1;
-
         const entry = document.createElement("div");
         entry.className = "review-line";
         if (selected !== question.correct_answer) {
@@ -306,14 +350,12 @@ function showReview() {
         reviewQuestions.append(entry);
     });
 
-    document.querySelector("#score").textContent = `${correctCount} из ${questions.length}`;
-    const percentage = formatPercent(correctCount, questions.length);
+    document.querySelector("#score").textContent = `${correct} из ${total}`;
+    const percentage = formatPercent(correct, total);
     document.querySelector("#percentage").textContent = `${percentage} % правильных ответов`;
     document.querySelector("#review-empty").hidden = true;
     document.querySelector("#review-content").hidden = false;
-    document.querySelector("#review-errors").disabled = errorEntries.length === 0;
     updateErrorPager();
-    return correctCount;
 }
 
 function updateErrorPager() {
@@ -331,10 +373,6 @@ function showError() {
     updateErrorPager();
 }
 
-document.querySelector("#review-errors").addEventListener("click", () => {
-    errorIndex = 0;
-    showError();
-});
 document.querySelector("#previous-error").addEventListener("click", () => {
     if (errorIndex > 0) errorIndex -= 1;
     showError();
@@ -343,7 +381,12 @@ document.querySelector("#next-error").addEventListener("click", () => {
     if (errorIndex < errorEntries.length - 1) errorIndex += 1;
     showError();
 });
-document.querySelector("#repeat-test").addEventListener("click", startTest);
+document.querySelector("#repeat-test").addEventListener("click", () => {
+    if (!reviewedAttempt) return;
+    questions = reviewedAttempt.questions;
+    quizTitle = reviewedAttempt.title;
+    startTest();
+});
 window.addEventListener("storage", event => {
     if (event.key === null || event.key.startsWith(attemptPrefix)) renderHistory();
 });

@@ -118,6 +118,7 @@
   .attempt strong { overflow-wrap: anywhere; }
   .attempt small { color: var(--muted); margin-top: 0.2rem; }
   .attempt-result { color: var(--link); font-weight: 750; white-space: nowrap; }
+  .attempt-review { grid-column: 2; justify-self: end; }
   .topics .attempt { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 820px) {
     .wrap { width: min(100% - 40px, 1120px); }
@@ -136,6 +137,7 @@
   }
   @media (max-width: 480px) {
     .attempt { grid-template-columns: minmax(0, 1fr); }
+    .attempt-review { grid-column: 1; justify-self: start; }
   }
   @media (max-width: 400px) {
     .wrap { width: calc(100% - 28px); }
@@ -225,7 +227,7 @@
       </div>
       <p class="panel-desc" id="history-save-status" role="status" hidden></p>
       <div id="review-questions"></div>
-      <div class="actions"><button type="button" id="review-errors" class="mock-button primary">Разобрать ошибки</button><button type="button" id="repeat-test" class="mock-button">Повторить тест</button></div>
+      <div class="actions"><a href="#material" class="mock-button primary">Вернуться</a><button type="button" id="repeat-test" class="mock-button">Повторить тест</button></div>
       </div>
     </div>
   </section>
