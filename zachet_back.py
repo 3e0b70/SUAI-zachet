@@ -1,11 +1,13 @@
 import os
 from pathlib import Path
+import socket
 from typing import Annotated
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 from flask import Flask, request, send_from_directory
 from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.serving import ThreadedWSGIServer
 from gigachat_api import GigaChat
 
 
@@ -19,6 +21,15 @@ gigachat = GigaChat()
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 MAX_QUESTIONS = 24
 KATEX_DIST = Path(app.root_path) / "node_modules" / "katex" / "dist"
+
+
+class LocalServer(ThreadedWSGIServer):
+    allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 # Описание схемы вопроса
 class Question(BaseModel):
@@ -192,4 +203,6 @@ def generate_test():
 
 # Запускаем сервер, только если этот файл запущен напрямую.
 if __name__ == "__main__":
-    app.run()
+    with LocalServer("127.0.0.1", 5000, app) as server:
+        server.log_startup()
+        server.serve_forever()

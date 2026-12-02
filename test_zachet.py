@@ -1,6 +1,7 @@
 from contextlib import ExitStack
 import json
 import os
+import socket
 from time import time
 from urllib.parse import parse_qs
 import unittest
@@ -9,7 +10,7 @@ from uuid import UUID
 
 import httpx
 from gigachat_api import CHAT_URL, OAUTH_URL, GigaChat
-from zachet_back import MAX_QUESTIONS, app
+from zachet_back import MAX_QUESTIONS, LocalServer, app
 
 
 NOTE = "Вода замерзает при 0 °C при нормальном атмосферном давлении."
@@ -19,6 +20,14 @@ QUESTION = {
     "correct_answer": 0,
     "explanation": "В конспекте указано, что вода замерзает при 0 °C.",
 }
+
+
+class LocalServerTests(unittest.TestCase):
+    def test_port_rejects_another_listener_with_reuse_enabled(self):
+        with LocalServer("127.0.0.1", 0, app) as server, socket.socket() as other:
+            other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            with self.assertRaises(OSError):
+                other.bind(server.server_address)
 
 
 class GenerateQuizTests(unittest.TestCase):
