@@ -1,10 +1,11 @@
 import os
 from typing import Annotated
 
-from openai import APIError, APIStatusError, APITimeoutError, OpenAI
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 from flask import Flask, request, send_from_directory
 from werkzeug.exceptions import RequestEntityTooLarge
+from gigachat_api import GigaChat
 
 
 # Создаём приложение. По __name__ Flask определяет, где лежат его файлы.
@@ -13,8 +14,7 @@ app = Flask(__name__)
 app.json.ensure_ascii = False
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
 
-KIMI_API_URL = "https://api.moonshot.ai/v1"
-KIMI_MODEL = "kimi-k3.1-pro"
+gigachat = GigaChat()
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 # Описание схемы вопроса
@@ -38,6 +38,11 @@ class Quiz(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     questions: list[Question] = Field(max_length=5)
+
+
+QUIZ_SCHEMA = Quiz.model_json_schema()
+# У GigaChat одна схема вопроса используется внутри массива.
+QUIZ_SCHEMA["properties"]["questions"]["items"] = QUIZ_SCHEMA.pop("$defs")["Question"]
 
 QUIZ_INSTRUCTIONS = """
 
@@ -122,44 +127,42 @@ def generate_test():
     if error:
         return {"error": error}, 400
 
-    api_key = os.environ.get("MOONSHOT_API_KEY", "").strip()
+    api_key = os.environ.get("GIGACHAT_CREDENTIALS", "").strip()
     if not api_key:
-        return {"error": "Генерация пока недоступна: на сервере не настроен ключ Kimi."}, 503
+        return {"error": "Генерация пока недоступна: на сервере не настроен ключ GigaChat."}, 503
 
     try:
-        with OpenAI(api_key=api_key, base_url=KIMI_API_URL, timeout=60, max_retries=0) as client:
-            response = client.chat.completions.create(
-                model=KIMI_MODEL,
-                messages=[
-                    {"role": "system", "content": QUIZ_INSTRUCTIONS},
-                    {"role": "user", "content": data["text"].strip()},
-                ],
-                response_format={"type": "json_object"},
-                max_completion_tokens=6144,
-                extra_body={"reasoning_effort": "low"},
-            )
-    except APITimeoutError:
-        return {"error": "Kimi не ответила вовремя. Попробуйте ещё раз."}, 504
-    except APIStatusError as exc:
-        app.logger.warning("Kimi API вернул HTTP %d", exc.status_code)
-        if exc.status_code in {401, 403}:
-            return {"error": "Kimi отклонила доступ. Проверьте ключ Open Platform на сервере."}, 503
-        if exc.status_code == 429:
-            return {"error": "Kimi временно недоступна. Попробуйте позже."}, 503
+        choice = gigachat.generate(api_key, QUIZ_INSTRUCTIONS, data["text"].strip(), QUIZ_SCHEMA)
+    except httpx.TimeoutException:
+        return {"error": "GigaChat не ответил вовремя. Попробуйте ещё раз."}, 504
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        app.logger.warning("GigaChat вернул HTTP %d", status)
+        if status in {401, 403}:
+            return {"error": "GigaChat отклонил доступ. Проверьте ключ и тип доступа."}, 503
+        if status == 402:
+            return {"error": "GigaChat сообщил об исчерпанной квоте или недоступном тарифе."}, 503
+        if status == 429:
+            return {"error": "GigaChat ограничил запросы. Проверьте квоту или попробуйте позже."}, 503
         return {"error": "Не удалось создать тест. Попробуйте ещё раз."}, 502
-    except APIError as exc:
-        app.logger.warning("Ошибка связи с Kimi: %s", type(exc).__name__)
-        return {"error": "Не удалось создать тест. Попробуйте ещё раз."}, 502
+    except httpx.ConnectError as exc:
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            return {"error": "Серверу нужен доверенный сертификат для подключения к GigaChat."}, 503
+        return {"error": "Не удалось подключиться к GigaChat. Попробуйте ещё раз."}, 502
+    except OSError:
+        return {"error": "Не удалось загрузить сертификат GigaChat на сервере."}, 503
+    except (httpx.RequestError, ValueError, KeyError, TypeError, IndexError) as exc:
+        app.logger.warning("Ошибка ответа GigaChat: %s", type(exc).__name__)
+        return {"error": "Не удалось получить ответ от GigaChat."}, 502
 
-    if not response.choices or response.choices[0].finish_reason != "stop":
-        return {"error": "Kimi не вернула полный тест. Попробуйте ещё раз."}, 502
+    if not isinstance(choice, dict) or choice.get("finish_reason") != "stop":
+        return {"error": "GigaChat не вернул полный тест. Попробуйте ещё раз."}, 502
 
-    content = response.choices[0].message.content
     try:
-        quiz = Quiz.model_validate_json(content or "")
-    except ValidationError:
-        app.logger.warning("Kimi вернула тест в неподходящем формате")
-        return {"error": "Kimi вернула тест в неподходящем формате. Попробуйте ещё раз."}, 502
+        quiz = Quiz.model_validate_json(choice["message"]["content"])
+    except (ValidationError, KeyError, TypeError):
+        app.logger.warning("GigaChat вернул тест в неподходящем формате")
+        return {"error": "GigaChat вернул тест в неподходящем формате. Попробуйте ещё раз."}, 502
 
     if not quiz.questions:
         return {"error": "Добавьте больше учебного материала для теста."}, 422

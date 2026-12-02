@@ -1,11 +1,14 @@
+from contextlib import ExitStack
 import json
 import os
+from time import time
+from urllib.parse import parse_qs
 import unittest
 from unittest.mock import patch
+from uuid import UUID
 
 import httpx
-from openai import OpenAI
-
+from gigachat_api import CHAT_URL, OAUTH_URL, GigaChat
 from zachet_back import app
 
 
@@ -23,50 +26,81 @@ class GenerateQuizTests(unittest.TestCase):
         self.browser = app.test_client()
         self.upstream_status = 200
         self.finish_reason = "stop"
-        self.kimi_content = json.dumps({"questions": [QUESTION]}, ensure_ascii=False)
+        self.content = json.dumps({"questions": [QUESTION]}, ensure_ascii=False)
+        self.oauth_status = 200
+        self.token_expires_at = int((time() + 1800) * 1000)
         self.requests = []
         transport = httpx.MockTransport(self.reply)
+        client_class = httpx.Client
 
-        def sdk(**kwargs):
-            return OpenAI(http_client=httpx.Client(transport=transport), **kwargs)
+        def client(**kwargs):
+            return client_class(transport=transport, **kwargs)
 
-        sdk_patch = patch("zachet_back.OpenAI", side_effect=sdk)
-        key_patch = patch.dict(os.environ, {"MOONSHOT_API_KEY": "test-key"})
-        self.addCleanup(sdk_patch.stop)
-        self.addCleanup(key_patch.stop)
-        sdk_patch.start()
-        key_patch.start()
+        mocks = ExitStack()
+        self.addCleanup(mocks.close)
+        mocks.enter_context(patch("gigachat_api.httpx.Client", side_effect=client))
+        mocks.enter_context(patch("zachet_back.gigachat", GigaChat()))
+        mocks.enter_context(patch.dict(os.environ, {
+            "GIGACHAT_CREDENTIALS": "test-key",
+            "GIGACHAT_SCOPE": "GIGACHAT_API_PERS",
+            "GIGACHAT_MODEL": "GigaChat-2-Max",
+            "GIGACHAT_CA_BUNDLE": "",
+        }))
 
     def reply(self, request):
         self.requests.append(request)
+        if str(request.url) == OAUTH_URL:
+            if self.oauth_status != 200:
+                return httpx.Response(self.oauth_status, json={"message": "internal details"})
+            return httpx.Response(200, json={
+                "access_token": "test-token", "expires_at": self.token_expires_at,
+            })
         if self.upstream_status != 200:
             return httpx.Response(self.upstream_status, json={"error": {"message": "internal details"}})
         return httpx.Response(200, json={
             "id": "test-completion",
             "object": "chat.completion",
             "created": 1,
-            "model": "kimi-k3.1-pro",
+            "model": "GigaChat-2-Max",
             "choices": [{
                 "index": 0,
                 "finish_reason": self.finish_reason,
-                "message": {"role": "assistant", "content": self.kimi_content},
+                "message": {"role": "assistant", "content": self.content},
             }],
         })
 
     def generate(self, text=NOTE):
         return self.browser.post("/api/tests/generate", json={"text": text})
 
-    def test_sends_note_to_kimi_and_returns_quiz(self):
+    def test_exchanges_key_for_token_and_sends_note(self):
         response = self.generate()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"questions": [QUESTION]})
-        request, = self.requests
-        self.assertEqual(str(request.url), "https://api.moonshot.ai/v1/chat/completions")
-        self.assertEqual(request.headers["Authorization"], "Bearer test-key")
-        payload = json.loads(request.content)
-        self.assertEqual(payload["model"], "kimi-k3.1-pro")
-        self.assertEqual(payload["response_format"], {"type": "json_object"})
+        oauth, chat = self.requests
+        self.assertEqual(str(oauth.url), OAUTH_URL)
+        self.assertEqual(oauth.headers["Authorization"], "Basic test-key")
+        self.assertEqual(UUID(oauth.headers["RqUID"]).version, 4)
+        self.assertEqual(parse_qs(oauth.content.decode()), {"scope": ["GIGACHAT_API_PERS"]})
+        self.assertEqual(str(chat.url), CHAT_URL)
+        self.assertEqual(chat.headers["Authorization"], "Bearer test-token")
+        payload = json.loads(chat.content)
+        self.assertEqual(payload["model"], "GigaChat-2-Max")
+        output_format = payload["response_format"]
+        self.assertEqual(output_format["type"], "json_schema")
+        self.assertTrue(output_format["strict"])
+        items = output_format["schema"]["properties"]["questions"]["items"]
+        self.assertIn("correct_answer", items["required"])
         self.assertEqual(payload["messages"][-1], {"role": "user", "content": NOTE})
+
+    def test_reuses_valid_oauth_token_and_renews_after_rejection(self):
+        self.assertEqual(self.generate().status_code, 200)
+        self.assertEqual(self.generate().status_code, 200)
+        self.upstream_status = 401
+        self.assertEqual(self.generate().status_code, 503)
+        self.upstream_status = 200
+        self.assertEqual(self.generate().status_code, 200)
+        urls = [str(request.url) for request in self.requests]
+        self.assertEqual(urls, [OAUTH_URL, CHAT_URL, CHAT_URL, CHAT_URL, OAUTH_URL, CHAT_URL])
 
     def test_empty_note_and_oversize_body_are_rejected_without_using_api(self):
         self.assertEqual(self.generate(" ").status_code, 400)
@@ -74,13 +108,13 @@ class GenerateQuizTests(unittest.TestCase):
         self.assertEqual(self.generate("x" * (512 * 1024)).status_code, 413)
         self.assertEqual(self.requests, [])
 
-    def test_missing_platform_key_does_not_use_coding_key(self):
-        with patch.dict(os.environ, {"MOONSHOT_API_KEY": "", "KIMI_API_KEY": "coding-key"}):
+    def test_missing_gigachat_key_prevents_network_requests(self):
+        with patch.dict(os.environ, {"GIGACHAT_CREDENTIALS": ""}):
             self.assertEqual(self.generate().status_code, 503)
         self.assertEqual(self.requests, [])
 
-    def test_kimi_can_signal_insufficient_material(self):
-        self.kimi_content = '{"questions":[]}'
+    def test_model_can_signal_insufficient_material(self):
+        self.content = '{"questions":[]}'
         self.assertEqual(self.generate().status_code, 422)
 
     def test_invalid_quiz_is_rejected(self):
@@ -90,9 +124,9 @@ class GenerateQuizTests(unittest.TestCase):
             {**QUESTION, "explanation": " "},
         ]:
             with self.subTest(question=question):
-                self.kimi_content = json.dumps({"questions": [question]}, ensure_ascii=False)
+                self.content = json.dumps({"questions": [question]}, ensure_ascii=False)
                 self.assertEqual(self.generate().status_code, 502)
-        self.kimi_content = "invalid JSON"
+        self.content = "invalid JSON"
         self.assertEqual(self.generate().status_code, 502)
 
     def test_incomplete_response_is_rejected(self):
@@ -100,11 +134,17 @@ class GenerateQuizTests(unittest.TestCase):
         self.assertEqual(self.generate().status_code, 502)
 
     def test_api_access_error_does_not_expose_provider_details(self):
-        self.upstream_status = 401
+        self.oauth_status = 401
         response = self.generate()
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("internal details", response.json["error"])
         self.assertEqual(len(self.requests), 1)
+
+    def test_paid_quota_error_returns_clear_message(self):
+        self.upstream_status = 402
+        response = self.generate()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("квоте", response.json["error"])
 
 
 if __name__ == "__main__":
