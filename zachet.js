@@ -17,6 +17,14 @@ let questionIndex = 0;
 let errorEntries = [];
 let errorIndex = 0;
 let attemptFinished = false;
+let quizTitle = "Тест по конспекту";
+
+function normalizeAnswerChoices(answers) {
+    // Удаляем одинаковую разметку цитаты только перед словами во всех вариантах.
+    const quotePrefix = /^(?:>\s*)+(?=[А-ЯЁа-яё]{2,}(?:\s|$)|[A-Za-z]{3,}(?:\s|$))/u;
+    if (!answers.every(answer => quotePrefix.test(answer))) return answers;
+    return answers.map(answer => answer.replace(quotePrefix, ""));
+}
 
 function renderStudyText(element, text) {
     element.textContent = text;
@@ -40,6 +48,7 @@ function renderStudyText(element, text) {
 function startTest() {
     attemptFinished = false;
     nextButton.disabled = false;
+    renderStudyText(document.querySelector("#test-title"), quizTitle);
     selectedAnswers = Array(questions.length).fill(null);
     questionIndex = 0;
     document.querySelector("#test-empty").hidden = true;
@@ -104,7 +113,11 @@ materialForm.addEventListener("submit", async (event) => {
             materialStatus.textContent = "Сервер не вернул вопросы. Попробуйте ещё раз.";
             return;
         }
-        questions = result.questions;
+        quizTitle = result.title?.trim() || "Тест по конспекту";
+        questions = result.questions.map(question => ({
+            ...question,
+            answers: normalizeAnswerChoices(question.answers),
+        }));
         startTest();
         studyText.value = "";
         txtFile.value = "";
@@ -213,8 +226,7 @@ function readAttempts() {
 }
 
 function saveAttempt(correct) {
-    const title = questions[0].question;
-    const attempt = { title, completedAt: Date.now(), correct, total: questions.length };
+    const attempt = { title: quizTitle, titleKind: "topic", completedAt: Date.now(), correct, total: questions.length };
     try {
         const id = window.crypto.getRandomValues(new Uint32Array(2)).join("-");
         window.localStorage.setItem(attemptPrefix + id, JSON.stringify(attempt));
@@ -237,7 +249,7 @@ function renderAttempts(list, attempts) {
         const title = document.createElement("strong");
         const date = document.createElement("small");
         const score = document.createElement("span");
-        renderStudyText(title, attempt.title);
+        renderStudyText(title, attempt.titleKind === "topic" ? attempt.title : "Тест по конспекту");
         date.textContent = attemptDate.format(attempt.completedAt);
         score.textContent = `${attempt.correct} из ${attempt.total} · ${formatPercent(attempt.correct, attempt.total)} %`;
         score.className = "attempt-result";

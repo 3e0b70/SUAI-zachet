@@ -84,7 +84,7 @@ class GenerateQuizTests(unittest.TestCase):
     def test_exchanges_key_for_token_and_sends_note(self):
         response = self.generate()
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json, {"questions": [QUESTION]})
+        self.assertEqual(response.json, {"title": "Тест по конспекту", "questions": [QUESTION]})
         oauth, chat = self.requests
         self.assertEqual(str(oauth.url), OAUTH_URL)
         self.assertEqual(oauth.headers["Authorization"], "Basic test-key")
@@ -125,6 +125,10 @@ class GenerateQuizTests(unittest.TestCase):
     def test_model_can_signal_insufficient_material(self):
         self.content = '{"questions":[]}'
         self.assertEqual(self.generate().status_code, 422)
+
+    def test_quiz_keeps_its_topic_title(self):
+        self.content = json.dumps({"title": "Матрицы и определители", "questions": [QUESTION]})
+        self.assertEqual(self.generate().json["title"], "Матрицы и определители")
 
     def test_long_quiz_supports_multiple_topics_and_has_a_limit(self):
         detailed_questions = [
