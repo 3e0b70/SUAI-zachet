@@ -79,15 +79,7 @@
   .mock-button.primary { background: var(--blue); color: white; border-color: var(--blue); }
   .button-icon { font-weight: 600; font-size: 1.08em; }
   .panel-top { display: flex; align-items: center; justify-content: space-between; gap: 0.65rem; flex-wrap: wrap; }
-  .new-topic { color: var(--link); font-weight: 700; font-size: 0.81rem; }
   .topics { list-style: none; display: grid; gap: 0.5rem; margin: 1rem 0 0; padding: 0; }
-  .topic { border: 1px solid var(--line); background: #fff; border-radius: 5px; padding: 0.62rem; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.64rem; align-items: center; }
-  .topic.current { background: #edf3ff; border-color: #b6cbfb; }
-  .topic-mark { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 4px; background: #eff3f9; color: #445e84; font-size: 0.72rem; font-weight: 800; }
-  .current .topic-mark { background: #d8e6ff; color: #1546ad; }
-  .topic-name { font-size: 0.82rem; font-weight: 750; display: block; line-height: 1.3; }
-  .topic-meta { font-size: 0.73rem; color: var(--muted); display: block; margin-top: 0.15rem; }
-  .topic-result { font-size: 0.76rem; font-weight: 700; color: var(--link); display: block; margin-top: 0.24rem; }
   .history-shortcut { display: inline-block; margin-top: 1rem; color: var(--link); font-size: 0.81rem; font-weight: 700; }
   .footer { border-top: 1px solid var(--line); color: var(--muted); }
   .footer-inner { display: flex; flex-wrap: wrap; gap: 0.35rem 1.4rem; justify-content: space-between; padding-block: 1rem; font-size: 0.78rem; }
@@ -190,11 +182,9 @@
         </form>
       </section>
       <aside class="panel" aria-labelledby="topics-title">
-        <div class="panel-top"><h2 id="topics-title">Недавние темы</h2><span class="new-topic">＋ Новая тема</span></div>
-        <ul class="topics">
-          <li class="topic current"><span class="topic-mark" aria-hidden="true">БД</span><div><span class="topic-name">Базы данных</span><span class="topic-meta">Тест пройден · 17 ноября</span><span class="topic-result">6 из 8 · 75,0 %</span></div></li>
-          <li class="topic"><span class="topic-mark" aria-hidden="true">С</span><div><span class="topic-name">Компьютерные сети</span><span class="topic-meta">Тест пройден · 16 ноября</span><span class="topic-result">5 из 6 · 83,3 %</span></div></li>
-        </ul>
+        <div class="panel-top"><h2 id="topics-title">Недавние попытки</h2></div>
+        <p class="panel-desc" id="recent-empty">Завершённые тесты появятся здесь.</p>
+        <ul class="topics" id="recent-attempts" hidden></ul>
         <a class="history-shortcut" href="#history">Вся история →</a>
       </aside>
     </div>
@@ -224,24 +214,22 @@
           <button type="button" id="next-error" class="mock-button pager-arrow" aria-label="Следующая ошибка">→</button>
         </div>
       </div>
+      <p class="panel-desc" id="history-save-status" role="status" hidden></p>
       <div id="review-questions"></div>
       <div class="actions"><button type="button" id="review-errors" class="mock-button primary">Разобрать ошибки</button><button type="button" id="repeat-test" class="mock-button">Повторить тест</button></div>
       </div>
     </div>
   </section>
   <section id="history" class="page alternate" aria-labelledby="history-title" tabindex="-1">
-    <header class="subhead"><h1 id="history-title">История попыток</h1><p>Сначала недавние.</p></header>
+    <header class="subhead"><h1 id="history-title">История попыток</h1><p>Результаты сохраняются в этом браузере.</p></header>
     <div class="panel question-card">
-      <ul class="attempts">
-        <li class="attempt"><div><strong>Базы данных</strong><small>17 ноября · 8 вопросов</small></div><span class="attempt-result">6 из 8 · 75,0 %</span></li>
-        <li class="attempt"><div><strong>Компьютерные сети</strong><small>16 ноября · 6 вопросов</small></div><span class="attempt-result">5 из 6 · 83,3 %</span></li>
-        <li class="attempt"><div><strong>Базы данных</strong><small>15 ноября · 8 вопросов</small></div><span class="attempt-result">4 из 8 · 50,0 %</span></li>
-      </ul>
+      <p id="history-empty">Завершённых попыток пока нет.</p>
+      <ul class="attempts" id="attempt-history" hidden></ul>
     </div>
   </section>
 </main>
 <footer class="footer">
-  <div class="wrap footer-inner"><span>Зачёт · Учебная самопроверка</span><span>Данные на экранах демонстрационные</span></div>
+  <div class="wrap footer-inner"><span>Зачёт · Учебная самопроверка</span></div>
 </footer>
 <script src="/zachet.js" defer></script>
 </body>

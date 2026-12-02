@@ -4,23 +4,29 @@ const textCount = document.querySelector("#text-count");
 const materialStatus = document.querySelector("#material-status");
 const generateButton = document.querySelector("#generate");
 const txtFile = document.querySelector("#txt-file");
+const loadTxtButton = document.querySelector("#load-txt");
 const previousButton = document.querySelector("#previous-question");
 const nextButton = document.querySelector("#next-question");
 const questionAnswers = document.querySelector("#question-answers");
+const attemptPrefix = "zachet.attempt.v1.";
+const attemptDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
 
 let questions = [];
 let selectedAnswers = [];
 let questionIndex = 0;
 let errorEntries = [];
 let errorIndex = 0;
+let attemptFinished = false;
 
 function startTest() {
+    attemptFinished = false;
     selectedAnswers = Array(questions.length).fill(null);
     questionIndex = 0;
     document.querySelector("#test-empty").hidden = true;
     document.querySelector("#test-content").hidden = false;
     document.querySelector("#review-empty").hidden = false;
     document.querySelector("#review-content").hidden = true;
+    document.querySelector("#history-save-status").hidden = true;
     showQuestion();
     window.location.hash = "test";
 }
@@ -30,7 +36,7 @@ function updateTextCount() {
 }
 
 studyText.addEventListener("input", updateTextCount);
-document.querySelector("#load-txt").addEventListener("click", () => txtFile.click());
+loadTxtButton.addEventListener("click", () => txtFile.click());
 
 txtFile.addEventListener("change", async () => {
     const file = txtFile.files[0];
@@ -42,6 +48,7 @@ txtFile.addEventListener("change", async () => {
         }
         const bytes = await file.arrayBuffer();
         const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        if (generateButton.disabled) return;
         studyText.value = text;
         updateTextCount();
         materialStatus.textContent = "Текст загружен.";
@@ -59,6 +66,8 @@ materialForm.addEventListener("submit", async (event) => {
     if (generateButton.disabled) return;
 
     generateButton.disabled = true;
+    studyText.disabled = true;
+    loadTxtButton.disabled = true;
     materialStatus.textContent = "Составляем вопросы по конспекту…";
     try {
         const response = await fetch("/api/tests/generate", {
@@ -71,13 +80,22 @@ materialForm.addEventListener("submit", async (event) => {
             materialStatus.textContent = result.error || "Не удалось загрузить вопросы.";
             return;
         }
+        if (!Array.isArray(result.questions) || !result.questions.length) {
+            materialStatus.textContent = "Сервер не вернул вопросы. Попробуйте ещё раз.";
+            return;
+        }
         questions = result.questions;
         startTest();
-        materialStatus.textContent = "Тест готов.";
+        studyText.value = "";
+        txtFile.value = "";
+        updateTextCount();
+        materialStatus.textContent = "";
     } catch {
         materialStatus.textContent = "Не удалось получить вопросы. Проверьте связь с сайтом и попробуйте ещё раз.";
     } finally {
         generateButton.disabled = false;
+        studyText.disabled = false;
+        loadTxtButton.disabled = false;
     }
 });
 
@@ -118,11 +136,13 @@ function showQuestion() {
 }
 
 previousButton.addEventListener("click", () => {
+    if (attemptFinished || questionIndex === 0) return;
     questionIndex -= 1;
     showQuestion();
 });
 
 nextButton.addEventListener("click", () => {
+    if (attemptFinished || !questions.length) return;
     if (questionIndex < questions.length - 1) {
         questionIndex += 1;
         showQuestion();
@@ -131,9 +151,91 @@ nextButton.addEventListener("click", () => {
     if (selectedAnswers.includes(null) &&
         !window.confirm("В тесте есть пропуски. Завершить попытку?")) return;
 
-    showReview();
+    attemptFinished = true;
+    previousButton.disabled = true;
+    nextButton.disabled = true;
+    questionAnswers.querySelectorAll("input").forEach(input => { input.disabled = true; });
+    const correctCount = showReview();
+    saveAttempt(correctCount);
     window.location.hash = "review";
 });
+
+function formatPercent(correct, total) {
+    return (100 * correct / total).toLocaleString(
+        "ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 },
+    );
+}
+
+function readAttempts() {
+    try {
+        const storage = window.localStorage;
+        const attempts = [];
+        for (let index = 0; index < storage.length; index += 1) {
+            const key = storage.key(index);
+            if (!key?.startsWith(attemptPrefix)) continue;
+            try {
+                const attempt = JSON.parse(storage.getItem(key));
+                if (typeof attempt?.title === "string" && Number.isFinite(attempt.completedAt) &&
+                    Number.isInteger(attempt.total) && attempt.total > 0 &&
+                    Number.isInteger(attempt.correct) && attempt.correct >= 0 && attempt.correct <= attempt.total) {
+                    attempts.push(attempt);
+                }
+            } catch {
+                // Повреждённая запись не мешает показывать остальные результаты.
+            }
+        }
+        return attempts.sort((first, second) => second.completedAt - first.completedAt);
+    } catch {
+        return null;
+    }
+}
+
+function saveAttempt(correct) {
+    const firstQuestion = Array.from(questions[0].question);
+    const title = firstQuestion.length > 100 ? firstQuestion.slice(0, 99).join("") + "…" : firstQuestion.join("");
+    const attempt = { title, completedAt: Date.now(), correct, total: questions.length };
+    try {
+        const id = window.crypto.getRandomValues(new Uint32Array(2)).join("-");
+        window.localStorage.setItem(attemptPrefix + id, JSON.stringify(attempt));
+    } catch {
+        const status = document.querySelector("#history-save-status");
+        status.textContent = "Браузер не смог сохранить эту попытку. Результат доступен на этой странице.";
+        status.hidden = false;
+        return;
+    }
+    renderHistory();
+}
+
+function renderAttempts(list, attempts) {
+    list.replaceChildren();
+    list.hidden = attempts.length === 0;
+    for (const attempt of attempts) {
+        const item = document.createElement("li");
+        item.className = "attempt";
+        const description = document.createElement("div");
+        const title = document.createElement("strong");
+        const date = document.createElement("small");
+        const score = document.createElement("span");
+        title.textContent = attempt.title;
+        date.textContent = attemptDate.format(attempt.completedAt);
+        score.textContent = `${attempt.correct} из ${attempt.total} · ${formatPercent(attempt.correct, attempt.total)} %`;
+        score.className = "attempt-result";
+        description.append(title, date);
+        item.append(description, score);
+        list.append(item);
+    }
+}
+
+function renderHistory() {
+    const attempts = readAttempts();
+    const historyEmpty = document.querySelector("#history-empty");
+    const recentEmpty = document.querySelector("#recent-empty");
+    historyEmpty.textContent = attempts === null ? "Хранилище браузера недоступно." : "Завершённых попыток пока нет.";
+    recentEmpty.textContent = attempts === null ? "Хранилище браузера недоступно." : "Завершённые тесты появятся здесь.";
+    historyEmpty.hidden = recentEmpty.hidden = Boolean(attempts?.length);
+    renderAttempts(document.querySelector("#attempt-history"), attempts ?? []);
+    renderAttempts(document.querySelector("#recent-attempts"), attempts?.slice(0, 3) ?? []);
+}
 
 function showReview() {
     let correctCount = 0;
@@ -172,14 +274,13 @@ function showReview() {
     });
 
     document.querySelector("#score").textContent = `${correctCount} из ${questions.length}`;
-    const percentage = (100 * correctCount / questions.length).toLocaleString(
-        "ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 },
-    );
+    const percentage = formatPercent(correctCount, questions.length);
     document.querySelector("#percentage").textContent = `${percentage} % правильных ответов`;
     document.querySelector("#review-empty").hidden = true;
     document.querySelector("#review-content").hidden = false;
     document.querySelector("#review-errors").disabled = errorEntries.length === 0;
     updateErrorPager();
+    return correctCount;
 }
 
 function updateErrorPager() {
@@ -210,3 +311,7 @@ document.querySelector("#next-error").addEventListener("click", () => {
     showError();
 });
 document.querySelector("#repeat-test").addEventListener("click", startTest);
+window.addEventListener("storage", event => {
+    if (event.key === null || event.key.startsWith(attemptPrefix)) renderHistory();
+});
+renderHistory();
