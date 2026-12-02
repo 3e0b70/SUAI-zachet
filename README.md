@@ -10,19 +10,29 @@
 
 Для проверки соединения GigaChat использует [сертификаты НУЦ Минцифры](https://developers.sber.ru/docs/ru/gigachat/certificates). Если сертификата нет в системном хранилище, скачайте его с официального сайта и укажите абсолютный путь к PEM-файлу в `GIGACHAT_CA_BUNDLE`. Приложение использует этот файл только при подключении к API.
 
-Откройте PowerShell в папке проекта:
+Скачайте репозиторий и откройте PowerShell в его папке. В Windows используйте Python с установленным Python Launcher (`py`). Для первоначальной настройки выполните:
 
 ```powershell
-npm.cmd ci
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+py -3 setup.py
+```
+
+Скрипт создаёт `.venv`, устанавливает зависимости и KaTeX, скачивает сертификат с официального сайта в `certs/` и проверяет открытие страницы. Настройку можно повторять после обновления проекта.
+
+Для запуска выполните весь блок:
+
+```powershell
+$env:GIGACHAT_CA_BUNDLE = (Resolve-Path '.\certs\russian_trusted_root_ca_pem.crt').Path
 $key = Read-Host "Ключ авторизации GigaChat API" -AsSecureString
 $env:GIGACHAT_CREDENTIALS = [System.Net.NetworkCredential]::new('', $key).Password
 Remove-Variable key
-.\.venv\Scripts\python.exe zachet_back.py
+try {
+    & .\.venv\Scripts\python.exe -B -X utf8 zachet_back.py
+} finally {
+    Remove-Item Env:GIGACHAT_CREDENTIALS -ErrorAction SilentlyContinue
+}
 ```
 
-Откройте в браузере [127.0.0.1:5000](http://127.0.0.1:5000). Текст для генерации передаётся GigaChat. Храните ключ в окружении сервера. Для первого запуска используйте локальный адрес.
+Откройте в браузере [127.0.0.1:5000](http://127.0.0.1:5000). Оставьте PowerShell открытым. Для остановки нажмите Ctrl+C. После изменения серверного кода остановите сервер и повторите блок запуска. Каждый разработчик использует свой ключ GigaChat. Текст для генерации передаётся GigaChat.
 
 ## Проверки
 
